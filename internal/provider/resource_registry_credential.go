@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -93,6 +94,9 @@ func (r *registryCredentialResource) Schema(_ context.Context, _ resource.Schema
 			"password_wo_version": schema.Int64Attribute{
 				Required:    true,
 				Description: "Version counter for `password_wo`. Increment it to rotate the password; doing so replaces the registry entry, which is also how Container Manager's UI applies an edit.",
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.RequiresReplace(),
+				},
 			},
 			"enable_trust_self_signed": schema.BoolAttribute{
 				Optional:    true,
@@ -167,16 +171,17 @@ func (r *registryCredentialResource) Read(ctx context.Context, req resource.Read
 }
 
 func (r *registryCredentialResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	// Every attribute that can change carries RequiresReplace; the framework
-	// routes updates here only when nothing replaceable moved. Persist the
-	// (identical) plan values so state stays consistent.
-	var plan registryCredentialModel
-	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
-	if resp.Diagnostics.HasError() {
-		return
-	}
-	plan.PasswordWO = types.StringNull()
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+	// DSM has no update call for a registry entry (its own UI edits by
+	// delete-and-recreate), so updates must never reach this method: every
+	// changeable attribute carries RequiresReplace. Persisting the plan here
+	// anyway would report success while the change never reached DSM — the
+	// silent-rotation failure of issue #145 — so fail loudly instead.
+	resp.Diagnostics.AddError(
+		"registry credential cannot be updated in place",
+		"DSM has no update call for a registry entry; every changeable attribute "+
+			"must carry RequiresReplace. Reaching this path means the schema lost "+
+			"a replace trigger — this is a provider bug, please report it.",
+	)
 }
 
 func (r *registryCredentialResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
