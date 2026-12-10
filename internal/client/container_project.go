@@ -356,7 +356,14 @@ func (c *Client) createContainerProjectFolder(ctx context.Context, sharePath str
 func (c *Client) updateContainerProjectCompose(ctx context.Context, id, composeYAML string) error {
 	params := url.Values{}
 	params.Set("id", id)
-	params.Set("content", composeYAML)
+	// The document must go out as a JSON-quoted string, not as a raw form
+	// value. DSM's parameter decoder unfolds any value that itself parses as
+	// JSON: a compose file written as JSON — valid YAML — reached the handler
+	// as an object and DSM answered 502 with its crash page, and a YAML
+	// document whose first line starts with a JSON value, exactly what
+	// terraform's yamlencode produces, was cut down to that bare value
+	// (issue #152).
+	params.Set("content", jsonString(composeYAML))
 
 	_, err := c.DoAPIPost(WithSlowCall(ctx), "SYNO.Docker.Project", "1", "update", params)
 	if err == nil {
