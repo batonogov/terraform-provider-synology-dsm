@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClient_Login(t *testing.T) {
@@ -183,5 +184,78 @@ func TestIsTransientError(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("isTransientError(%q) = %v, want %v", tt.err, got, tt.want)
 		}
+	}
+}
+
+// TestRequestErrorsCarryNoSessionCredentials is issue #154: a transport error
+// arrives as a *url.Error quoting the full request URL, and on this client the
+// query carries SynoToken and _sid — a working DSM session until the session
+// ends. The error lands in terminal scrollback and CI logs, so it must name
+// the API but never the credentials.
+func TestRequestErrorsCarryNoSessionCredentials(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer server.Close()
+
+	c := NewClientWithTimeout(server.URL, "admin", "correct horse battery staple", false, 40*time.Millisecond)
+	c.setSession("test-sid-123", "test-token-456")
+
+	_, err := c.DoAPIPost(context.Background(), "SYNO.Docker.Project", "1", "build", nil)
+	if !IsTimeoutError(err) {
+		t.Fatalf("want a timeout error, got: %v", err)
+	}
+	msg := err.Error()
+	for _, secret := range []string{"test-sid-123", "test-token-456", "correct horse battery staple"} {
+		if strings.Contains(msg, secret) {
+			t.Fatalf("error message carries a credential: %s", msg)
+		}
+	}
+	if !strings.Contains(msg, "_sid=REDACTED") || !strings.Contains(msg, "SynoToken=REDACTED") {
+		t.Fatalf("the query should stay readable with values redacted: %s", msg)
+	}
+}
+
+// A login failure carries the account password in the URL for the same reason.
+func TestLoginErrorsCarryNoPassword(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer server.Close()
+
+	c := NewClientWithTimeout(server.URL, "admin", "correct horse battery staple", false, 40*time.Millisecond)
+
+	err := c.Login(context.Background())
+	if err == nil || !IsTimeoutError(err) {
+		t.Fatalf("want a timeout error, got: %v", err)
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "correct horse battery staple") {
+		t.Fatalf("login error message carries the password: %s", msg)
+	}
+	if !strings.Contains(msg, "passwd=REDACTED") {
+		t.Fatalf("the login URL should stay readable with the password redacted: %s", msg)
+	}
+}
+
+// The streaming action path builds its own request with the session in the
+// query; a refused connection quotes the whole URL in the error.
+func TestStreamingActionErrorsCarryNoSessionCredentials(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	server.Close() // nothing listens: the request fails fast with the URL quoted
+
+	c := NewClient(server.URL, "admin", "password", false)
+	c.setSession("test-sid-123", "test-token-456")
+
+	_, err := c.streamContainerProjectAction(context.Background(), "project-uuid", "build_stream")
+	if err == nil {
+		t.Fatal("want an error from the dead endpoint")
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "test-sid-123") || strings.Contains(msg, "test-token-456") {
+		t.Fatalf("streaming error message carries a session credential: %s", msg)
+	}
+	if !strings.Contains(msg, "_sid=REDACTED") {
+		t.Fatalf("the streaming query should stay readable with values redacted: %s", msg)
 	}
 }

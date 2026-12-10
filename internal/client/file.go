@@ -259,7 +259,7 @@ func (c *Client) uploadAttempt(ctx context.Context, api, version, method string,
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("http request: %w", err)
+		return nil, fmt.Errorf("http request: %w", redactURLError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -310,7 +310,7 @@ func (c *Client) downloadAttempt(ctx context.Context, params url.Values) ([]byte
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("http request: %w", err)
+		return nil, fmt.Errorf("http request: %w", redactURLError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 

@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 )
@@ -127,4 +128,37 @@ func looksLikeHTML(body []byte) bool {
 	}
 	lower := strings.ToLower(head)
 	return strings.HasPrefix(lower, "<!doctype html") || strings.HasPrefix(lower, "<html")
+}
+
+// redactedQueryValue is what replaces a credential in a URL that an error
+// message carries.
+const redactedQueryValue = "REDACTED"
+
+// redactURLError rewrites a transport error so its message stops carrying the
+// credentials this client puts in the query string. Go's HTTP client reports
+// every transport failure as a *url.Error quoting the full request URL, and
+// here the query carries SynoToken and _sid — a working DSM session until the
+// session ends — and on login the account password (issue #154). These errors
+// land in terminal scrollback and CI logs. The values are replaced rather
+// than the query dropped, so the diagnostic still names the API and method,
+// and the type is preserved, so IsTimeoutError keeps working.
+func redactURLError(err error) error {
+	var ue *url.Error
+	if !errors.As(err, &ue) {
+		return err
+	}
+	redacted := *ue
+	if u, parseErr := url.Parse(ue.URL); parseErr == nil {
+		q := u.Query()
+		for key := range secretParams {
+			if q.Has(key) {
+				q.Set(key, redactedQueryValue)
+			}
+		}
+		u.RawQuery = q.Encode()
+		redacted.URL = u.String()
+	} else if i := strings.IndexByte(ue.URL, '?'); i >= 0 {
+		redacted.URL = ue.URL[:i]
+	}
+	return &redacted
 }
