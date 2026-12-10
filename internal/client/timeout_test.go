@@ -86,3 +86,28 @@ func TestNewClientWithTimeout_FloorsTheSlowClient(t *testing.T) {
 		t.Errorf("zero timeout = %s, want the %s default", c.httpClient.Timeout, defaultHTTPTimeout)
 	}
 }
+
+// TestContainerProjectActionUsesLongerTimeout is issue #153: the build call is
+// a lifecycle action — on a NAS pulling every image for the first time it
+// outlasts the ordinary read timeout several times over, and a client that
+// gives up while DSM carries on reports a failure for a build that succeeds.
+// The direct action methods must get the slow client, like the compose write
+// already does.
+func TestContainerProjectActionUsesLongerTimeout(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// Longer than the ordinary timeout configured below, shorter than the
+		// slow one.
+		time.Sleep(120 * time.Millisecond)
+		_ = json.NewEncoder(w).Encode(APIResponse{Success: true, Data: json.RawMessage(`{}`)})
+	}))
+	defer server.Close()
+
+	c := NewClientWithTimeout(server.URL, "admin", "", false, 40*time.Millisecond)
+	// The production slow timeout is minutes; shorten it so the test stays
+	// fast while still exceeding the handler's delay.
+	c.slowClient.Timeout = 3 * time.Second
+
+	if err := c.runContainerProjectAction(context.Background(), "project-uuid", "build"); err != nil {
+		t.Fatalf("a build DSM is still working on must wait out the slow timeout, got: %v", err)
+	}
+}
