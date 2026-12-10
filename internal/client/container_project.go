@@ -384,7 +384,11 @@ const maxProjectDiagnosticLines = 12
 func (c *Client) runContainerProjectAction(ctx context.Context, id, action string) error {
 	params := url.Values{}
 	params.Set("id", id)
-	if _, err := c.DoAPIPost(ctx, "SYNO.Docker.Project", "1", action, params); err != nil {
+	// A lifecycle action is a slow call: the direct build method returns only
+	// once Container Manager has settled, and a first build that pulls every
+	// image outlasts the ordinary read timeout several times over while DSM
+	// goes on and brings the stack up (issue #153).
+	if _, err := c.DoAPIPost(WithSlowCall(ctx), "SYNO.Docker.Project", "1", action, params); err != nil {
 		// Older Container Manager builds expose lifecycle operations only as
 		// newline-delimited streaming methods. Current builds support the direct
 		// POST methods, so use those first and fall back only when DSM says the
