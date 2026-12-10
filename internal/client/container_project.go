@@ -308,7 +308,9 @@ func (c *Client) DeleteContainerProject(ctx context.Context, id string) error {
 	params := url.Values{}
 	params.Set("id", id)
 	params.Set("preserve_content", "true")
-	if _, err := c.DoAPIPost(ctx, "SYNO.Docker.Project", "1", "delete", params); err != nil {
+	// Deleting a project with running containers blocks while DSM tears them
+	// down — the same lifecycle blocking as build and start (issue #153).
+	if _, err := c.DoAPIPost(WithSlowCall(ctx), "SYNO.Docker.Project", "1", "delete", params); err != nil {
 		return fmt.Errorf("delete Container Manager project %q: %w", id, err)
 	}
 

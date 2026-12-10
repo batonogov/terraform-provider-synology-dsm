@@ -22,7 +22,7 @@ import (
 const (
 	defaultHTTPTimeout = 30 * time.Second
 	// defaultSlowTimeout covers lifecycle calls that block while DSM works:
-	// SYNO.Docker.Project.update and the project build/start/stop actions return
+	// SYNO.Docker.Project.update and the project build/start/stop/delete actions
 	// only once Container Manager has settled, which on a NAS busy pulling
 	// images outlasts a read timeout several times over. A late response was
 	// being treated as a failure while DSM had in fact completed the write
