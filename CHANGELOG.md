@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/batonogov/terraform-provider-synology-dsm/compare/v0.8.1...v0.8.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **registry_credential:** replace the entry on password_wo_version bump ([#155](https://github.com/batonogov/terraform-provider-synology-dsm/issues/155)) ([070876d](https://github.com/batonogov/terraform-provider-synology-dsm/commit/070876dcadeadea6024a0254ec4568972bd8fa35))
+
 ## [0.8.1](https://github.com/batonogov/terraform-provider-synology-dsm/compare/v0.8.0...v0.8.1) (2026-08-31)
 
 
