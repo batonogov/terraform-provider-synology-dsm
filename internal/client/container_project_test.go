@@ -37,6 +37,18 @@ func writeContainerProjectError(w http.ResponseWriter, code int) {
 	_ = json.NewEncoder(w).Encode(APIResponse{Success: false, Error: &APIError{Code: code}})
 }
 
+// decodeJSONStringFormValue reads a form value that must itself be a
+// JSON-encoded string — the wire format the compose write has to use because
+// DSM's parameter decoder unfolds raw JSON values (issue #152) — and returns
+// the decoded text.
+func decodeJSONStringFormValue(r *http.Request, field string) (string, error) {
+	var decoded string
+	if err := json.Unmarshal([]byte(r.FormValue(field)), &decoded); err != nil {
+		return "", fmt.Errorf("form value %q is not a JSON string: %w", field, err)
+	}
+	return decoded, nil
+}
+
 func TestClient_ListContainerProjects_ParsesUUIDMap(t *testing.T) {
 	client, server := newContainerProjectTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		api, method := containerProjectRequest(r)
@@ -164,10 +176,14 @@ func TestClient_CreateContainerProject_UsesDSMSequence(t *testing.T) {
 			actions = append(actions, "create")
 			writeContainerProjectResponse(w, map[string]interface{}{})
 		case api == "SYNO.Docker.Project" && method == "update":
-			if r.FormValue("id") != "project-uuid" || r.FormValue("content") != compose {
-				t.Errorf("compose update must be raw form content: id=%q content=%q", r.FormValue("id"), r.FormValue("content"))
+			if r.FormValue("id") != "project-uuid" {
+				t.Errorf("compose update id = %q, want project-uuid", r.FormValue("id"))
 			}
-			storedCompose = r.FormValue("content")
+			stored, decodeErr := decodeJSONStringFormValue(r, "content")
+			if decodeErr != nil || stored != compose {
+				t.Errorf("compose update must carry the document as a JSON-quoted string: %q (%v)", r.FormValue("content"), decodeErr)
+			}
+			storedCompose = stored
 			actions = append(actions, "update")
 			writeContainerProjectResponse(w, map[string]interface{}{})
 		case api == "SYNO.Docker.Project" && method == "build":
@@ -245,7 +261,11 @@ func TestClient_UpdateContainerProject_RebuildsAndRestarts(t *testing.T) {
 			writeContainerProjectResponse(w, map[string]interface{}{})
 		case "update":
 			actions = append(actions, "update")
-			storedCompose = r.FormValue("content")
+			stored, decodeErr := decodeJSONStringFormValue(r, "content")
+			if decodeErr != nil {
+				t.Errorf("compose update must carry the document as a JSON-quoted string: %v", decodeErr)
+			}
+			storedCompose = stored
 			writeContainerProjectResponse(w, map[string]interface{}{})
 		case "build":
 			actions = append(actions, "build")
@@ -570,6 +590,49 @@ func TestWaitForContainerProject_SettlesOnWarning(t *testing.T) {
 	}
 }
 
+// TestUpdateContainerProjectCompose_SendsContentAsJSONString is issue #152.
+// DSM's parameter decoder unfolds any form value that itself parses as JSON,
+// so a raw compose document that starts with a JSON value never arrived as a
+// string: a JSON-written document reached the handler as an object and DSM
+// answered 502 with its crash page, and the first line of terraform's
+// yamlencode output — a JSON value on its own — was all that survived of a
+// YAML document. The wire contract is byte for byte: whatever composeYAML
+// holds must come out of the decoded parameter unchanged.
+func TestUpdateContainerProjectCompose_SendsContentAsJSONString(t *testing.T) {
+	documents := []string{
+		// A compose file written as JSON — valid YAML, and the exact case that
+		// used to crash DSM's handler.
+		"{\"services\": {\"app\": {\"image\": \"nginx\"}}}",
+		// terraform's yamlencode output: the first line is a JSON value on its
+		// own, which used to cut the document down to the bare string "services".
+		"\"services\":\n  \"app\":\n    \"image\": \"nginx\"",
+	}
+
+	for _, compose := range documents {
+		var received string
+		client, server := newContainerProjectTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			_, method := containerProjectRequest(r)
+			switch method {
+			case "update":
+				if err := json.Unmarshal([]byte(r.PostFormValue("content")), &received); err != nil {
+					t.Errorf("content must decode as a JSON string, got %q: %v", r.PostFormValue("content"), err)
+				}
+				writeContainerProjectResponse(w, map[string]interface{}{})
+			default:
+				t.Fatalf("unexpected method %q", method)
+			}
+		})
+		defer server.Close()
+
+		if err := client.updateContainerProjectCompose(context.Background(), "project-uuid", compose); err != nil {
+			t.Fatalf("updateContainerProjectCompose failed: %v", err)
+		}
+		if received != compose {
+			t.Errorf("DSM would have stored %q, want the document byte for byte: %q", received, compose)
+		}
+	}
+}
+
 // TestUpdateContainerProjectCompose_RecoversFromLateResponse is the core of #70:
 // DSM finished the write and answered too late. Treating that as a failure left
 // the project on the NAS but out of state, and every later apply then failed
@@ -679,7 +742,11 @@ func TestClient_CreateContainerProject_SettlesWhenBuildLeavesWarning(t *testing.
 			created = true
 			writeContainerProjectResponse(w, map[string]interface{}{})
 		case api == "SYNO.Docker.Project" && method == "update":
-			storedCompose = r.FormValue("content")
+			stored, decodeErr := decodeJSONStringFormValue(r, "content")
+			if decodeErr != nil {
+				t.Errorf("compose update must carry the document as a JSON-quoted string: %v", decodeErr)
+			}
+			storedCompose = stored
 			writeContainerProjectResponse(w, map[string]interface{}{})
 		case api == "SYNO.Docker.Project" && method == "build":
 			actions = append(actions, "build")
