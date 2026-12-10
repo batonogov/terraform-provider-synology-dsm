@@ -403,6 +403,9 @@ func (c *Client) executeRequest(ctx context.Context, params url.Values, httpMeth
 	started := time.Now()
 	resp, err := c.clientFor(ctx).Do(req)
 	if err != nil {
+		// A transport failure quotes the full request URL, query included;
+		// redact it before it reaches the log or the returned error (issue #154).
+		err = redactURLError(err)
 		tflog.Debug(ctx, "DSM request failed before a response", map[string]interface{}{
 			"api":        params.Get("api"),
 			"api_method": params.Get("method"),

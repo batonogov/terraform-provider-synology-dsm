@@ -467,7 +467,7 @@ func (c *Client) streamContainerProjectAction(ctx context.Context, id, method st
 		streamClient.Timeout = containerProjectTaskTimeout
 		response, err := streamClient.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("streaming HTTP request: %w", err)
+			return nil, fmt.Errorf("streaming HTTP request: %w", redactURLError(err))
 		}
 		output, streamErr := readContainerProjectActionStream(response)
 		if closeErr := response.Body.Close(); streamErr == nil && closeErr != nil {

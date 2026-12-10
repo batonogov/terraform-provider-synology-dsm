@@ -1,7 +1,10 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,10 +28,11 @@ func TestRedactParams_HidesCredentialsAndSessions(t *testing.T) {
 	params.Set("SynoConfirmPWToken", "confirm-token")
 	params.Set("encrypt_pwd", "share-secret")
 	params.Set("bind_pw", "ldap-secret")
+	params.Set("smtp_password", "mail-relay-secret")
 
 	got := redactParams(params)
 
-	for _, secret := range []string{"hunter2", "AbCdEf123456", "token-value", "confirm-token", "share-secret", "ldap-secret"} {
+	for _, secret := range []string{"hunter2", "AbCdEf123456", "token-value", "confirm-token", "share-secret", "ldap-secret", "mail-relay-secret"} {
 		for key, value := range got {
 			if rendered, ok := value.(string); ok && strings.Contains(rendered, secret) {
 				t.Errorf("parameter %q leaked secret %q as %q", key, secret, rendered)
@@ -191,5 +195,39 @@ func TestExecuteRequest_HTMLWithErrorStatus(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "<!DOCTYPE") {
 		t.Errorf("the HTML page itself must not be pasted into the error: %v", err)
+	}
+}
+
+// TestRedactURLError_HidesQueryCredentials is issue #154: a transport failure
+// arrives as a *url.Error quoting the full request URL, and the query carries
+// a live session until it ends. The values go; the URL shape stays, so the
+// diagnostic still names the API, and the error still behaves as a timeout.
+func TestRedactURLError_HidesQueryCredentials(t *testing.T) {
+	inner := &url.Error{
+		Op:  "Get",
+		URL: "https://nas.example.com:5001/webapi/entry.cgi?api=SYNO.Docker.Project&method=build&_sid=abc123&SynoToken=tok456",
+		Err: context.DeadlineExceeded,
+	}
+
+	err := redactURLError(fmt.Errorf("http request: %w", inner))
+	msg := err.Error()
+	for _, secret := range []string{"abc123", "tok456"} {
+		if strings.Contains(msg, secret) {
+			t.Fatalf("error message carries a session credential %q: %s", secret, msg)
+		}
+	}
+	if !strings.Contains(msg, "_sid=REDACTED") || !strings.Contains(msg, "SynoToken=REDACTED") {
+		t.Fatalf("the query should stay readable with values redacted: %s", msg)
+	}
+	if !strings.Contains(msg, "api=SYNO.Docker.Project") {
+		t.Fatalf("the diagnostic should still name the API: %s", msg)
+	}
+	if !IsTimeoutError(err) {
+		t.Errorf("the timeout must stay detectable through the redacted error")
+	}
+
+	plain := errors.New("plain failure")
+	if got := redactURLError(plain); got != plain {
+		t.Errorf("a non-URL error must pass through unchanged, got %v", got)
 	}
 }
