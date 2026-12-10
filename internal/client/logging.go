@@ -42,6 +42,7 @@ var secretParams = map[string]bool{
 	"encrypt_pwd":        true,
 	"bind_pw":            true,
 	"smtp_pwd":           true,
+	"smtp_password":      true,
 	"_sid":               true,
 	"SynoToken":          true,
 	"SynoConfirmPWToken": true,

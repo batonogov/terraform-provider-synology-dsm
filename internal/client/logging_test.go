@@ -28,10 +28,11 @@ func TestRedactParams_HidesCredentialsAndSessions(t *testing.T) {
 	params.Set("SynoConfirmPWToken", "confirm-token")
 	params.Set("encrypt_pwd", "share-secret")
 	params.Set("bind_pw", "ldap-secret")
+	params.Set("smtp_password", "mail-relay-secret")
 
 	got := redactParams(params)
 
-	for _, secret := range []string{"hunter2", "AbCdEf123456", "token-value", "confirm-token", "share-secret", "ldap-secret"} {
+	for _, secret := range []string{"hunter2", "AbCdEf123456", "token-value", "confirm-token", "share-secret", "ldap-secret", "mail-relay-secret"} {
 		for key, value := range got {
 			if rendered, ok := value.(string); ok && strings.Contains(rendered, secret) {
 				t.Errorf("parameter %q leaked secret %q as %q", key, secret, rendered)
