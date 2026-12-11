@@ -60,7 +60,7 @@ jobs:
       tag_name: ${{ steps.release.outputs.tag_name }}
       release_sha: ${{ steps.release.outputs.sha }}
     steps:
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         id: release
         with:
           config-file: release-please-config.json
@@ -123,7 +123,7 @@ jobs:
           test "$(git rev-list -n 1 "$TAG_NAME")" = "$RELEASE_SHA"
 
       - name: Import GPG key
-        uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd # v7
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
         id: import_gpg
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
