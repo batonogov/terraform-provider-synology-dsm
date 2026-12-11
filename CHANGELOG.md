@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.3](https://github.com/batonogov/terraform-provider-synology-dsm/compare/v0.8.2...v0.8.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **client:** redact session credentials from request errors ([#159](https://github.com/batonogov/terraform-provider-synology-dsm/issues/159)) ([cbc11b3](https://github.com/batonogov/terraform-provider-synology-dsm/commit/cbc11b3bf42a6c61855994515ccd253e64d3354f))
+* **container_project:** hold lifecycle actions to the slow timeout ([#158](https://github.com/batonogov/terraform-provider-synology-dsm/issues/158)) ([2e701cf](https://github.com/batonogov/terraform-provider-synology-dsm/commit/2e701cf1cb8e8a3fafd43a9ac061f74788ccbc65))
+* **container_project:** send the compose document as a JSON-quoted string ([#157](https://github.com/batonogov/terraform-provider-synology-dsm/issues/157)) ([794a914](https://github.com/batonogov/terraform-provider-synology-dsm/commit/794a9140f737c557f513ab8dbc4bf86c2a55bcfc)), closes [#152](https://github.com/batonogov/terraform-provider-synology-dsm/issues/152)
+
 ## [0.8.2](https://github.com/batonogov/terraform-provider-synology-dsm/compare/v0.8.1...v0.8.2) (2026-12-10)
 
 
