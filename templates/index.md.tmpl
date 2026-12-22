@@ -169,6 +169,45 @@ when connecting to a trusted DSM with a self-signed TLS certificate.
 Terraform sensitive values are redacted in normal output but are not encrypted
 inside state. Protect state files and backups accordingly.
 
+### Accounts with two-factor authentication
+
+An account with two-factor authentication signs in as a *trusted device*.
+Register the device once with a one-time code, then give the provider the ID DSM
+answers with. The provider does not take a one-time code itself: a code works
+once, and one `terraform apply` signs in more than once.
+
+Run this in bash, with your own host, account and device name. The password and
+the code go in the request body, never in the URL or the process list. For a
+self-signed certificate, add `--cacert` with that certificate:
+
+```bash
+read -rsp 'DSM password: ' DSM_PASS; echo
+read -rp  'One-time code: ' DSM_OTP
+curl -fsS https://diskstation:5001/webapi/entry.cgi \
+  -d api=SYNO.API.Auth -d version=7 -d method=login -d format=sid \
+  --data-urlencode account=terraform \
+  --data-urlencode device_name=terraform \
+  --data-urlencode "passwd@"<(printf %s "$DSM_PASS") \
+  --data-urlencode "otp_code@"<(printf %s "$DSM_OTP") \
+  -d enable_device_token=yes | jq -r '.data.device_id // .'
+unset DSM_PASS DSM_OTP
+```
+
+```hcl
+provider "dsm" {
+  host        = "https://diskstation:5001"
+  username    = "terraform"
+  password    = var.dsm_password
+  device_name = "terraform"
+  device_id   = var.dsm_device_id
+}
+```
+
+`SYNOLOGY_DSM_DEVICE_NAME` and `SYNOLOGY_DSM_DEVICE_ID` work as well. The device
+ID replaces the second factor, so whoever holds it and the password can sign in:
+store it like the password, and remove the device from the account in DSM when it
+is no longer needed.
+
 ## Task execution is remote code execution
 
 The `dsm_scheduled_task` and `dsm_event_task` resources create entries in DSM

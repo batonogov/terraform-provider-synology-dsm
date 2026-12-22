@@ -64,6 +64,11 @@ var bulkParams = map[string]bool{
 	"raw_content": true,
 }
 
+// isLogin reports whether params are those of a sign-in request.
+func isLogin(params url.Values) bool {
+	return params.Get("api") == "SYNO.API.Auth" && params.Get("method") == "login"
+}
+
 // redactParams renders request parameters for a log line: secrets replaced,
 // documents summarised, everything else printed as sent.
 //
@@ -139,10 +144,10 @@ const redactedQueryValue = "REDACTED"
 // credentials this client puts in the query string. Go's HTTP client reports
 // every transport failure as a *url.Error quoting the full request URL, and
 // here the query carries SynoToken and _sid — a working DSM session until the
-// session ends — and on login the account password (issue #154). These errors
-// land in terminal scrollback and CI logs. The values are replaced rather
-// than the query dropped, so the diagnostic still names the API and method,
-// and the type is preserved, so IsTimeoutError keeps working.
+// session ends (issue #154). These errors land in terminal scrollback and CI
+// logs. The values are replaced rather than the query dropped, so the
+// diagnostic still names the API and method, and the type is preserved, so
+// IsTimeoutError keeps working.
 func redactURLError(err error) error {
 	var ue *url.Error
 	if !errors.As(err, &ue) {

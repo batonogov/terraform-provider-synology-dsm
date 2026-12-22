@@ -31,6 +31,8 @@ type synologyProviderModel struct {
 	Host               types.String `tfsdk:"host"`
 	Username           types.String `tfsdk:"username"`
 	Password           types.String `tfsdk:"password"`
+	DeviceName         types.String `tfsdk:"device_name"`
+	DeviceID           types.String `tfsdk:"device_id"`
 	Insecure           types.Bool   `tfsdk:"insecure"`
 	Timeout            types.String `tfsdk:"timeout"`
 	AllowTaskExecution types.Bool   `tfsdk:"allow_task_execution"`
@@ -57,6 +59,18 @@ func (p *synologyProvider) Schema(_ context.Context, _ provider.SchemaRequest, r
 				Required:    true,
 				Sensitive:   true,
 				Description: "DSM administrator password",
+			},
+			"device_name": schema.StringAttribute{
+				Optional: true,
+				Description: "Name of the trusted device `device_id` was issued for, exactly as it was sent when the device was registered. " +
+					"Required together with `device_id`. May also be set with `SYNOLOGY_DSM_DEVICE_NAME`.",
+			},
+			"device_id": schema.StringAttribute{
+				Optional:  true,
+				Sensitive: true,
+				Description: "Device ID that DSM issued for a trusted device. It lets an account with two-factor authentication sign in without a " +
+					"one-time code; see *Accounts with two-factor authentication* for how to get one. Together with the password it is enough to sign in, " +
+					"so protect it like the password. May also be set with `SYNOLOGY_DSM_DEVICE_ID`.",
 			},
 			"insecure": schema.BoolAttribute{
 				Optional:    true,
@@ -119,6 +133,23 @@ func (p *synologyProvider) Configure(ctx context.Context, req provider.Configure
 		}
 	}
 
+	deviceName := config.DeviceName.ValueString()
+	if config.DeviceName.IsNull() {
+		deviceName = os.Getenv("SYNOLOGY_DSM_DEVICE_NAME")
+	}
+	deviceID := config.DeviceID.ValueString()
+	if config.DeviceID.IsNull() {
+		deviceID = os.Getenv("SYNOLOGY_DSM_DEVICE_ID")
+	}
+	if (deviceName == "") != (deviceID == "") {
+		resp.Diagnostics.AddError(
+			"Incomplete trusted device",
+			"device_name and device_id must be set together: DSM ties a device ID to the name it was registered under. "+
+				"Set both, in the provider config or with SYNOLOGY_DSM_DEVICE_NAME and SYNOLOGY_DSM_DEVICE_ID, or neither.",
+		)
+		return
+	}
+
 	insecure := config.Insecure.ValueBool()
 
 	// The env var only grants the opt-in when the config stays silent, so an
@@ -149,10 +180,14 @@ func (p *synologyProvider) Configure(ctx context.Context, req provider.Configure
 
 	dsmClient := client.NewClientWithTimeout(host, username, password, insecure, timeout)
 
+	if deviceID != "" {
+		dsmClient.SetTrustedDevice(deviceName, deviceID)
+	}
+
 	if err := dsmClient.Login(ctx); err != nil {
 		resp.Diagnostics.AddError(
 			"Failed to connect to Synology DSM",
-			fmt.Sprintf("Login failed: %s", err),
+			fmt.Sprintf("Login failed: %s%s", err, twoFactorAdvice(err, deviceID != "")),
 		)
 		return
 	}
@@ -165,6 +200,20 @@ func (p *synologyProvider) Configure(ctx context.Context, req provider.Configure
 	}
 	resp.ResourceData = providerData
 	resp.DataSourceData = providerData
+}
+
+// twoFactorAdvice is the "what now" half of a login DSM refused for want of a
+// second factor. It returns nothing for any other failure.
+func twoFactorAdvice(err error, hasTrustedDevice bool) string {
+	if !client.IsAPIError(err, 403) {
+		return ""
+	}
+	if hasTrustedDevice {
+		return "\n\nDSM did not accept the configured trusted device. Check that device_name is the name the device was " +
+			"registered under; if it is, the device was probably removed in DSM, so register it again."
+	}
+	return "\n\nThis account uses two-factor authentication. Register a trusted device and set device_name and device_id; " +
+		"the provider documentation describes how."
 }
 
 // envBool reads a boolean opt-in from the environment. Only the spellings

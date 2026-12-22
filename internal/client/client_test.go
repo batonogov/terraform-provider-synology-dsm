@@ -16,7 +16,7 @@ import (
 func TestClient_Login(t *testing.T) {
 	sid := "test-session-id-123"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("method") == "login" {
+		if r.FormValue("method") == "login" {
 			resp := APIResponse{
 				Success: true,
 				Data:    json.RawMessage(`{"sid":"` + sid + `"}`),
@@ -216,7 +216,9 @@ func TestRequestErrorsCarryNoSessionCredentials(t *testing.T) {
 	}
 }
 
-// A login failure carries the account password in the URL for the same reason.
+// A login carries the account password, so a failed one must not quote it. The
+// credentials travel in the request body, which keeps them out of the URL that
+// *url.Error prints.
 func TestLoginErrorsCarryNoPassword(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(200 * time.Millisecond)
@@ -233,8 +235,8 @@ func TestLoginErrorsCarryNoPassword(t *testing.T) {
 	if strings.Contains(msg, "correct horse battery staple") {
 		t.Fatalf("login error message carries the password: %s", msg)
 	}
-	if !strings.Contains(msg, "passwd=REDACTED") {
-		t.Fatalf("the login URL should stay readable with the password redacted: %s", msg)
+	if strings.Contains(msg, "passwd") {
+		t.Fatalf("the login URL carries a password parameter: %s", msg)
 	}
 }
 

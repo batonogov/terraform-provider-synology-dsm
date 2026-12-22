@@ -175,7 +175,9 @@ func TestClient_UploadFile_RelogsInOnExpiredSession(t *testing.T) {
 	logins := 0
 
 	client, _ := newFileTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("api") == "SYNO.API.Auth" {
+		// An upload names its API in the query string. A login keeps everything in
+		// the body, which must be left unread when it is a multipart upload.
+		if r.URL.Query().Get("api") == "" && r.FormValue("api") == "SYNO.API.Auth" {
 			logins++
 			writeFileAPIResponse(w, map[string]interface{}{"sid": "fresh-sid", "synotoken": "fresh-token"})
 			return

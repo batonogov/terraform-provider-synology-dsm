@@ -28,7 +28,7 @@ Terraform provider for Synology DSM using Plugin Framework. Two layers:
 - `user.go`, `group.go`, `share.go`, `share_permission.go`, `user_quota.go`, `package.go`, `container_project.go`, `task_scheduler.go`, `event_scheduler.go`: CRUD/lifecycle methods per resource
 
 **`internal/provider/`** — Terraform Plugin Framework wiring
-- `provider.go`: Provider schema (host/username/password/insecure), Configure creates client and logs in
+- `provider.go`: Provider schema (host/username/password/device_name/device_id/insecure), Configure creates client and logs in
 - `resource_*.go`: Resources — full CRUD + ImportState
 - `datasource_*.go`: Data sources — Read only
 
@@ -45,7 +45,8 @@ Flow: `main.go` → `provider.New(version)` → `Configure()` creates `client.Ne
 - **Event Scheduler is shaped differently from Task Scheduler** — `SYNO.Core.EventScheduler` is version **1** throughout, is addressed by `task_name` (no numeric id, so rename = replace), has **no** `schedule` or `extra` object (the command is `operation` with `operation_type`, and the notify fields are top level), takes `owner` as a `{uid: name}` JSON map rather than a username, and JSON-quotes its string parameters. `event` is `bootup` or `shutdown`. DSM has no list method here; `SYNO.Core.TaskScheduler.list` returns event tasks mixed in, distinguishable only by having no `id`.
 - **`.Root` is a separate API namespace, not a flag** — `SYNO.Core.TaskScheduler.Root` / `SYNO.Core.EventScheduler.Root` are used *instead of* the base namespace when the owner is `root`, for `create`/`set` only, and additionally require `SynoConfirmPWToken` from `SYNO.Core.User.PasswordConfirm` v2 `auth` (POST, param `password`). Reads and deletes always use the base namespace. The token is fetched per call; its lifetime is undocumented. DSM's own client RSA-encrypts the password over plain HTTP through `SYNO.API.Encryption`; this provider sends it plain and warns at plan time instead.
 - **`_sid` and `SynoToken` must be in query string for POST requests** — DSM validates session from URL params, not POST body. `DoAPIPost()` handles this by moving them from body to query string.
-- **Auth version 7** — `SYNO.API.Auth` version 7 with `enable_syno_token=yes`
+- **Auth version 7** — `SYNO.API.Auth` version 7 with `enable_syno_token=yes`. `Login()` is the one call sent as POST with nothing in the query string, because it carries the password
+- **Two-factor accounts sign in as a trusted device** — a login with `enable_device_token=yes`, `device_name` and a valid `otp_code` answers with a `device_id` (named `did` before v7); later logins send `device_name` and `device_id` and need no code. There is no `otp_code` provider attribute on purpose: a code works once, while plan and apply each log in, and `relogin` does again. The answer to a login is never logged, because it carries the session and the device id. Reconstructed from acme.sh's `deploy/synology_dsm.sh` and Home Assistant's `py-synologydsm-api`, not verified by this project
 - **Session via `_sid`** — Login returns SID, passed as `_sid` query param (no cookies needed with `format=sid`)
 - **User home service is asynchronous-capable** — `SYNO.Core.User.Home` `set` is POST. On virtual DSM it completes synchronously (`{"success":true}`), but the API can return a `task_id`; poll `status` with that id until `finish: true`. `location` must be a volume **path** (`/volume1`) — a bare `volume1` gives error 3101. When disabling, send `enable=false` alone; extra fields trigger 3103.
 - **`SYNO.FileStation.Upload` is the only multipart API** — `multipart/form-data` POST to `entry.cgi`. The **file part must be written last**: DSM's uploader consumes the stream sequentially and ignores every field after the file content. The destination *name* comes from the multipart filename, the destination *directory* from `path` — and that `path` is a **raw** form value, unlike `SYNO.FileStation.List`/`.Delete`, which take a JSON array of paths. `api`/`version`/`method` are repeated in the query string as well as the body, because DSM dispatches from the URL before parsing the body. Without `overwrite=true` an existing file fails with 414, and a refused upload is reported as `blSkip: true` inside a *successful* envelope
@@ -233,7 +234,7 @@ Resources whose object cannot go missing — `dsm_system_settings`, `dsm_notific
 
 - Preferred local provider name: `dsm`; public source address: `batonogov/synology-dsm`
 - Resource naming: `dsm_user`, `dsm_group`, `dsm_shared_folder`, etc.
-- Provider env vars: `SYNOLOGY_DSM_HOST`, `SYNOLOGY_DSM_USERNAME`, `SYNOLOGY_DSM_PASSWORD`
+- Provider env vars: `SYNOLOGY_DSM_HOST`, `SYNOLOGY_DSM_USERNAME`, `SYNOLOGY_DSM_PASSWORD`, `SYNOLOGY_DSM_DEVICE_NAME`, `SYNOLOGY_DSM_DEVICE_ID`
 - Tests use `httptest.NewServer` — GET tests check `r.URL.Query().Get()`, POST tests read body and call `r.ParseForm()` then `r.FormValue()`
 - Go 1.26, Terraform Plugin Framework v1.19.0, no third-party HTTP libs
 - Repository language: Russian for docs/README, English for code

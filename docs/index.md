@@ -169,6 +169,45 @@ when connecting to a trusted DSM with a self-signed TLS certificate.
 Terraform sensitive values are redacted in normal output but are not encrypted
 inside state. Protect state files and backups accordingly.
 
+### Accounts with two-factor authentication
+
+An account with two-factor authentication signs in as a *trusted device*.
+Register the device once with a one-time code, then give the provider the ID DSM
+answers with. The provider does not take a one-time code itself: a code works
+once, and one `terraform apply` signs in more than once.
+
+Run this in bash, with your own host, account and device name. The password and
+the code go in the request body, never in the URL or the process list. For a
+self-signed certificate, add `--cacert` with that certificate:
+
+```bash
+read -rsp 'DSM password: ' DSM_PASS; echo
+read -rp  'One-time code: ' DSM_OTP
+curl -fsS https://diskstation:5001/webapi/entry.cgi \
+  -d api=SYNO.API.Auth -d version=7 -d method=login -d format=sid \
+  --data-urlencode account=terraform \
+  --data-urlencode device_name=terraform \
+  --data-urlencode "passwd@"<(printf %s "$DSM_PASS") \
+  --data-urlencode "otp_code@"<(printf %s "$DSM_OTP") \
+  -d enable_device_token=yes | jq -r '.data.device_id // .'
+unset DSM_PASS DSM_OTP
+```
+
+```hcl
+provider "dsm" {
+  host        = "https://diskstation:5001"
+  username    = "terraform"
+  password    = var.dsm_password
+  device_name = "terraform"
+  device_id   = var.dsm_device_id
+}
+```
+
+`SYNOLOGY_DSM_DEVICE_NAME` and `SYNOLOGY_DSM_DEVICE_ID` work as well. The device
+ID replaces the second factor, so whoever holds it and the password can sign in:
+store it like the password, and remove the device from the account in DSM when it
+is no longer needed.
+
 ## Task execution is remote code execution
 
 The `dsm_scheduled_task` and `dsm_event_task` resources create entries in DSM
@@ -242,5 +281,7 @@ variable "dsm_password" {
 ### Optional
 
 - `allow_task_execution` (Boolean) Allow the `dsm_scheduled_task` and `dsm_event_task` resources. **These resources run arbitrary commands on the NAS, normally as `root`. Anyone who can change this Terraform configuration — or open a pull request against it — can execute code as `root` on the NAS.** Defaults to `false`, which makes both resource types fail at plan time so a team can keep them disabled outright. May also be set with `SYNOLOGY_DSM_ALLOW_TASK_EXECUTION=true`. Data sources are never gated: reading existing tasks executes nothing.
+- `device_id` (String, Sensitive) Device ID that DSM issued for a trusted device. It lets an account with two-factor authentication sign in without a one-time code; see *Accounts with two-factor authentication* for how to get one. Together with the password it is enough to sign in, so protect it like the password. May also be set with `SYNOLOGY_DSM_DEVICE_ID`.
+- `device_name` (String) Name of the trusted device `device_id` was issued for, exactly as it was sent when the device was registered. Required together with `device_id`. May also be set with `SYNOLOGY_DSM_DEVICE_NAME`.
 - `insecure` (Boolean) Skip TLS certificate verification (for self-signed certs)
 - `timeout` (String) Timeout for ordinary DSM requests, as a Go duration such as `60s` or `2m`. Defaults to `30s`. Raise it for slower hardware or a NAS under load. Lifecycle operations that block while DSM works — creating a Container Manager project, writing its compose file, building, starting, stopping, or deleting it — always get at least five minutes regardless of this value, because their duration is bounded by the NAS rather than by the network.
