@@ -47,6 +47,11 @@ type Client struct {
 	baseURL    string
 	username   string
 	password   string
+	// deviceName and deviceID identify a device DSM already trusts, which is what
+	// lets an account with two-factor authentication sign in without a one-time
+	// code. Set once by SetTrustedDevice before the first Login, read-only after.
+	deviceName string
+	deviceID   string
 	// sessionID and synoToken are read on every API call (buildParams) and
 	// written on Login/re-login. sessMu (RWMutex) guards their access: readers
 	// take RLock (concurrent), writers take Lock. This prevents the data race
@@ -218,6 +223,24 @@ func (c *Client) ManagementPort() int {
 	return 5000
 }
 
+// SetTrustedDevice makes every Login present a device DSM already trusts, so an
+// account with two-factor authentication signs in without a one-time code. DSM
+// issues the id to a login sent with enable_device_token=yes and a valid code,
+// and ties it to the device name used then, so both are needed.
+//
+// A one-time code is deliberately not an option here. It works once, while one
+// `terraform apply` signs in at least twice (the plan and the apply each
+// configure the provider) and again whenever a session expires mid-run.
+//
+// Call it before the first Login; it is not safe to call concurrently with one.
+func (c *Client) SetTrustedDevice(name, id string) {
+	c.deviceName = name
+	c.deviceID = id
+}
+
+// Login opens a DSM session. The request is a POST because it carries the
+// account password and possibly a device id: a query string ends up in the
+// access logs of DSM and of any proxy in front of it, a form body does not.
 func (c *Client) Login(ctx context.Context) error {
 	params := url.Values{}
 	params.Set("api", "SYNO.API.Auth")
@@ -228,7 +251,12 @@ func (c *Client) Login(ctx context.Context) error {
 	params.Set("format", "sid")
 	params.Set("enable_syno_token", "yes")
 
-	resp, err := c.doGetRequest(ctx, params)
+	if c.deviceID != "" {
+		params.Set("device_name", c.deviceName)
+		params.Set("device_id", c.deviceID)
+	}
+
+	resp, err := c.executeRequest(ctx, params, http.MethodPost)
 	if err != nil {
 		return fmt.Errorf("login failed: %w", err)
 	}
@@ -425,12 +453,18 @@ func (c *Client) executeRequest(ctx context.Context, params url.Values, httpMeth
 		return nil, fmt.Errorf("read response body: %w", readErr)
 	}
 
+	loggedBody := truncate(string(body))
+	if isLogin(params) {
+		// The answer to a login is nothing but credentials: the session id, the
+		// SynoToken and the device id, which stands in for the second factor.
+		loggedBody = redactedValue
+	}
 	tflog.Debug(ctx, "DSM response", map[string]interface{}{
 		"api":          params.Get("api"),
 		"api_method":   params.Get("method"),
 		"status":       resp.StatusCode,
 		"elapsed_ms":   time.Since(started).Milliseconds(),
-		"body":         truncate(string(body)),
+		"body":         loggedBody,
 		"body_bytes":   len(body),
 		"content_type": resp.Header.Get("Content-Type"),
 	})

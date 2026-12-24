@@ -32,8 +32,8 @@ func newReloginFixture(t *testing.T, fail119Times int32) *reloginFixture {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/webapi/entry.cgi", func(w http.ResponseWriter, r *http.Request) {
-		api := r.URL.Query().Get("api")
-		method := r.URL.Query().Get("method")
+		api := r.FormValue("api")
+		method := r.FormValue("method")
 
 		switch {
 		case api == "SYNO.API.Auth" && method == "login":
@@ -198,12 +198,12 @@ func TestClient_DoAPI_ReloginFailure(t *testing.T) {
 	mux := http.NewServeMux()
 	var realCalls atomic.Int64
 	mux.HandleFunc("/webapi/entry.cgi", func(w http.ResponseWriter, r *http.Request) {
-		api := r.URL.Query().Get("api")
-		method := r.URL.Query().Get("method")
+		api := r.FormValue("api")
+		method := r.FormValue("method")
 		switch {
 		case api == "SYNO.API.Auth" && method == "login":
 			// First login succeeds; subsequent re-logins fail with 400.
-			if realCalls.Add(1) >= 1 && r.URL.Query().Get("account") != "" && realCalls.Load() > 1 {
+			if realCalls.Add(1) >= 1 && r.FormValue("account") != "" && realCalls.Load() > 1 {
 				json.NewEncoder(w).Encode(APIResponse{Success: false, Error: &APIError{Code: 400}})
 				return
 			}
@@ -430,8 +430,8 @@ func TestClient_ConcurrentRelogin(t *testing.T) {
 	var firstReal atomic.Bool
 	firstReal.Store(true)
 	mux.HandleFunc("/webapi/entry.cgi", func(w http.ResponseWriter, r *http.Request) {
-		api := r.URL.Query().Get("api")
-		method := r.URL.Query().Get("method")
+		api := r.FormValue("api")
+		method := r.FormValue("method")
 		switch {
 		case api == "SYNO.API.Auth" && method == "login":
 			n := logins.Add(1)

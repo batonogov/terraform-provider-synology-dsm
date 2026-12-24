@@ -23,7 +23,9 @@ provider "dsm" {
 }
 ```
 
-All provider attributes can also be set via environment variables: `SYNOLOGY_DSM_HOST`, `SYNOLOGY_DSM_USERNAME`, `SYNOLOGY_DSM_PASSWORD`, `SYNOLOGY_DSM_INSECURE`, `SYNOLOGY_DSM_ALLOW_TASK_EXECUTION`.
+All provider attributes can also be set via environment variables: `SYNOLOGY_DSM_HOST`, `SYNOLOGY_DSM_USERNAME`, `SYNOLOGY_DSM_PASSWORD`, `SYNOLOGY_DSM_DEVICE_NAME`, `SYNOLOGY_DSM_DEVICE_ID`, `SYNOLOGY_DSM_INSECURE`, `SYNOLOGY_DSM_ALLOW_TASK_EXECUTION`.
+
+An account with two-factor authentication signs in as a trusted device, through `device_name` and `device_id`. See [Accounts with two-factor authentication](docs/index.md#accounts-with-two-factor-authentication).
 
 ## Resources
 

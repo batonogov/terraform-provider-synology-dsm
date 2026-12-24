@@ -15,8 +15,8 @@ func setupTestServer() (*Client, *httptest.Server) {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/webapi/entry.cgi", func(w http.ResponseWriter, r *http.Request) {
-		api := r.URL.Query().Get("api")
-		method := r.URL.Query().Get("method")
+		api := r.FormValue("api")
+		method := r.FormValue("method")
 
 		switch {
 		case api == "SYNO.API.Auth" && method == "login":
